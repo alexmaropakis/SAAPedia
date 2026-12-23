@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAAPedia About</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700&display=swap" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <div class="doc-layout">
+
+    <!-- Filled in by js/about.js -->
+    <nav id="doc-sidebar" class="doc-sidebar" aria-label="About sections"></nav>
+
+    <main class="doc-content">
+
+      <section id="about">
+        <h2>About SAAPedia</h2>
+        <p class="about-1">SAAPedia is a free, open-source database for amino acid substitution products derived from alternate RNA decoding. The objective of SAAPedia is to organize these substitutions and information regarding their identification confidence, presence in various body tissues and species, and structural and functional annotations in a singular location with utilities for export and downstream analysis. To our knowledge, this is the first publicly available database of its kind. SAAPedia represents each amino acid substitution as a substituted amino acid peptide (SAAP), paired with its genome-encoded base peptide (BP) mapped to its exact position in the parent protein. This database is designed to support two key applications: (i) generation of FASTA files containing SAAPs for searching mass spectrometry-based proteomics datasets, and (ii) assessment of the likely structural and functional consequences of identified substitutions. By enabling systematic analysis of AAS derived from alternate RNA decoding, SAAPedia offers a new computational framework for investigating the role of alternate translation mechanisms in health and disease.</p>
+        <p class="about-2">SAAPedia was designed and created in 2026 in <a href="https://slavovlab.net/"> Dr. Nikolai Slavov’s laboratory</a> at Northeastern University by Alexandra Maropakis.</p>
+      </section>
+
+      <section id="alternate-decoding">
+        <h2>Amino acid substitutions derived from alternate RNA decoding</h2>
+        <p class="intro-1">Amino acid substitutions (AAS) may substantially alter protein stability and function. Canonically attributed to genetic mutations, such changes can be pathogenic; for instance, the p.V15A variant in alpha-synuclein has been shown to increase its aggregation propensity and impair mitochondrial machinery (<a href="https://doi.org/10.1038/s41531-023-00584-z">Diaw et al., 2023</a>). AAS may also arise from RNA editing, such as the A-to-I edit in mRNA of the glutamate receptor resulting in a glutamine to arginine substitution (<a href="https://doi.org/10.3389/fnmol.2012.00034">Wright & Vissel, 2012</a>).</p>
+        <p class="intro-2">However, recent work has demonstrated alternate RNA decoding, in which mRNA translation deviates from the genetic code, contributes hundreds of highly abundant substituted amino acid peptides (SAAPs) to the mammalian proteome (<a href="https://doi.org/10.1038/s41586-026-10678-2">Tsour et al., 2026</a>). Quantitative mass spectrometry-based proteomics methods revealed 8,764 unique AAS in proteins derived from 1,767 genes, 10% of which were more abundant than their canonical counterparts. Previously considered rare translational errors contributing to low-level molecular noise, the high abundance, species conservation, and associations of some SAAPs with cancer and protein domains opened up exciting questions regarding the relevance of these SAAPs in health, aging, disease, and other biological processes (<a href="https://doi.org/10.1016/j.molcel.2021.09.015">Li et al., 2021</a>; <a href="http://dx.doi.org/10.1074/mcp.T500034-MCP200">Savitski et al., 2006</a>). However, large-scale characterization of SAAPs can be computationally intensive, and there is currently no resource streamlining ease of identifying SAAPs across exogenous Data-Dependent Acquisition- (DDA) or Data-Independent Acquisition- (DIA) style datasets.</p>
+
+        <h3>How SAAPs are identified</h3>
+        <p class="tsour-methods">SAAPs identified in <a href="https://www.nature.com/articles/s41586-026-10678-2#Abs1">Tsour et al., 2026</a> stem from processing of CPTAC raw MS proteomic data downloaded from the CPTAC Data Portal with the following PDC study IDs: PDC000120 (BRCA), PDC000127 (CCRCC), PDC000234 (LSCC), PDC000153 (LUAD), PDC000270 (PDAC) and PDC000125 (UCEC).</p>
+        <p class="other-methods">All other SAAPs were derived from analyses using proteomic data from previously published datasets deposited in public data repositories. Liquid chromatography (LC)-MS proteomic data were downloaded from the PRIDE or Synapse dataset repositories (Aged Mouse Tissues: PXD040722, PXD041485; Neurodegenerative Human Brains: PXD007985, syn10188048, syn10183279; Aged Human Tissues: PXD058638). For the SAAP discovery search, raw DDA LC-MS data for each TMT set were searched against the corresponding reference protein database (Mouse: GCA_000001635.9, Human: syn10225993) using MaxQuant (v1.6.17.0) with the Dependent Peptide (DP) search option set to TRUE, the DP FDR set to 1%, and match-between-runs (MBR) enabled. To run the DP search with TMT-labeled data, we set LC-MS run type to “Standard” and included TMT labels as a fixed modification at the N-terminus and lysine residues of peptides. To search label-free data, TMT modification is omitted. Cysteine carbodimethylation was included as a fixed modification, and methionine oxidation and N-terminal acetylation were added as variable modifications. Other parameters were set as defined by the original publications and were consistent across datasets. SAAP sequences were then isolated using computational workflows described in Tsour et al., 2026. All SAAP sequences identified using MaxQuant were included as SAAP candidates in downstream validation searches of individual datasets using FragPipe (v24.0) and DIA-NN (v2.2.0). The results of these validation searches were used to compile sequences included in the SAAPedia database.</p>
+        <p class="fragpipe-methods">For validation searches conducted in FragPipe, .raw files were converted into a Philosopher-compatible .mzML format using ThermoRawFileParser (v2.0.0). The built-in FragPipe TMT workflows were used. SAAP sequences were appended to the sample-specific FASTA file, MSFragger (v4.4.1) was used to perform a closed search followed by TMT-level quantification with MBR enabled using Philosopher (v5.1.3) and TMT-Integrator (v6.1.3). The maximum allowed missed cleavage was set to 2. Cysteine carbamidomethylation was set as a fixed modification, and methionine oxidation and N-terminal acetylation were set as variable modifications. After the closed search, MSBooster (v1.4.14), Percolator (v3.7.1), and Philosopher were used to calculate the deep-learning scores, perform rescoring, and estimate the FDR for the Peptide-Spectrum Matches (PSMs).</p>
+        <p class="diann-methods">For validation searches conducted in DIA-NN, Thermo .raw files were searched directly in DIA-NN in library-free mode. SAAP sequences were appended to the sample-specific FASTA file, from which an in silico spectral library was predicted using the built-in DIA-NN deep-learning predictor, with enzyme specificity defined via cleavage sites. The maximum allowed missed cleavage was set to 2, and precursors of 7-30 amino acids, charge 2-4 and m/z 300-1800 were considered, with fragment ions of m/z 200-1800. Cysteine carbamidomethylation was set as a fixed modification, and methionine oxidation and N-terminal acetylation were set as variable modifications, with a maximum of 3 variable modifications per peptide. Raw files were then searched against the predicted library with MBR enabled and heuristic protein inference. The MS1 and MS2 mass accuracies were fixed at 4 and 10 ppm, respectively. Precursors were filtered at 1% FDR.</p>
+        <p class="headless-methods">Searches were implemented on the Linux command line using the Northeastern University Explorer high performance computing cluster (MGHPCC, Holyoke, MA).</p>
+ 
+        <h3>Criteria for SAAP inclusion in SAAPedia</h3>
+        <p class="placeholder">[Criteria a peptide must meet to be included.]</p>
+      </section>
+
+      <section id="data-sources">
+        <h2>Data sources</h2>
+        <p class="placeholder">[Datasets and external annotation resources used.]</p>
+        <ol>
+          <li class="placeholder">[Source 1, e.g. UniProt]</li>
+          <li class="placeholder">[Source 2, e.g. gnomAD]</li>
+          <li class="placeholder">[Source 3, e.g. AlphaFold DB]</li>
+        </ol>
+      </section>
+
+      <section id="predictions">
+        <h2>Prediction models</h2>
+        <p class="placeholder">[Description of prediction models, to be added.]</p>
+      </section>
+
+      <section id="programmatic-access">
+        <h2>Programmatic access</h2>
+        <p>Subsets of the database can be accessed via our REST API. <span class="placeholder">The main endpoints are [...] for [...].</span></p>
+        <pre><code>[code example]</code></pre>
+      </section>
+
+      <!-- <section id="faq">
+        <h2>FAQ</h2>
+        <h3 class="placeholder">[Question 1]</h3>
+        <p class="placeholder">[Answer 1]</p>
+      </section>
+
+      <section id="changelog">
+        <h2>Change log</h2>
+        <ul>
+          <li class="placeholder">[Version, date: changes]</li>
+        </ul>
+      </section> -->
+
+      <section id="citing">
+        <h2>Citing SAAPedia</h2>
+        <p>If you use SAAPedia in your work, please cite:</p>
+        <blockquote class="citation">Citation here</blockquote>
+        <!-- <blockquote class="citation">Maropakis, A, Slavov, N. SAAPedia: A functional proteomic atlas of amino acid substitutions arising from alternate RNA decoding. <i>BioRXiv</i> (2026). <span class="placeholder">[DOI]</span></blockquote> -->
+      </section>
+
+      <section id="contact">
+        <h2>Contact Us!</h2>
+        <p>For inquiries on SAAPedia, please contact us at <a href="mailto:maropakis.a@northeastern.edu">n.slavov@northeastern.edu</a> or <a href="mailto:n.slavov@northeastern.edu">n.slavov@northeastern.edu</a>. For all issues, please open an Issue on our <a href="https://github.com/alexmaropakis/SAAPedia/issues">GitHub page</a>.</p>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="site-footer"></div>
+  <script src="js/layout.js"></script>
+  <script src="js/about.js"></script>
+</body>
+</html>

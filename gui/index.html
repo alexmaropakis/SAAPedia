@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAAPedia</title>
+
+  <!-- Falls back to the system font when offline -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700&display=swap" />
+
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <main class="home">
+
+    <section class="home-structure">
+      <div id="structure-viewer" class="structure-viewer"></div>
+      <p id="structure-caption" class="structure-caption">Loading structure…</p>
+    </section>
+
+    <section class="home-intro">
+      <h1 class="hero-title">SAAPedia</h1>
+      <p class="hero-tagline">A functional proteomics database for amino acid substitutions</p>
+
+      <form id="search-form" class="search-form">
+        <input
+          id="search-input"
+          class="search-input"
+          type="search"
+          placeholder="Search by peptide, protein, gene, or accession"
+          aria-label="Search"
+        />
+        <button class="search-button" type="submit" aria-label="Search">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="3"/>
+            <line x1="15" y1="15" x2="21" y2="21" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
+          </svg>
+        </button>
+      </form>
+    </section>
+
+  </main>
+
+  <div id="site-footer"></div>
+
+  <!-- Order matters: home.js uses the scripts above it -->
+  <script src="js/layout.js"></script>
+  <script src="vendor/3Dmol-min.js"></script>
+  <script src="js/structure.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/home.js"></script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAAPedia Browse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700&family=DM+Mono&display=swap" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <div class="browse-layout">
+
+    <!-- Filters: built by js/browse.js from the FILTERS list -->
+    <aside class="filter-panel">
+      <div class="filter-panel-head">
+        <h2>Filters</h2>
+        <button id="clear-filters" class="text-button" type="button">Clear all</button>
+      </div>
+      <form id="filters"></form>
+    </aside>
+
+    <main class="browse-main">
+      <div class="browse-toolbar">
+        <input id="browse-search" class="browse-search" type="search"
+               placeholder="Search peptide, gene, protein, or accession" aria-label="Search" />
+        <span id="result-count" class="result-count"></span>
+        <span id="browse-note" class="result-count"></span>
+        <span class="toolbar-spacer"></span>
+
+        <details class="menu" id="column-menu">
+          <summary>Columns</summary>
+          <div class="menu-body" id="column-options"></div>
+        </details>
+
+        <button id="open-export" class="button primary" type="button">Export</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead id="table-head"></thead>
+          <tbody id="table-body">
+            <tr><td class="table-message">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pager">
+        <span id="selection-info"></span>
+        <span class="toolbar-spacer"></span>
+        <label>Rows per page
+          <select id="page-size">
+            <option>25</option>
+            <option selected>50</option>
+            <option>100</option>
+            <option>250</option>
+          </select>
+        </label>
+        <button id="prev-page" type="button" aria-label="Previous page">‹</button>
+        <span id="page-info"></span>
+        <button id="next-page" type="button" aria-label="Next page">›</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Export options (as in SAAPedia v1) -->
+  <dialog id="export-dialog" class="dialog">
+    <form id="export-form" method="dialog">
+      <h2 id="export-title">Export</h2>
+
+      <div class="dialog-field">
+        <span class="filter-label">Format</span>
+        <div class="segmented">
+          <label><input type="radio" name="format" value="fasta" checked><span>FASTA</span></label>
+          <label><input type="radio" name="format" value="csv"><span>CSV</span></label>
+          <label><input type="radio" name="format" value="pairs"><span>SAAP–BP pairs</span></label>
+        </div>
+      </div>
+
+      <div id="fasta-options">
+        <div class="dialog-field">
+          <span class="filter-label">Entries</span>
+          <div class="segmented">
+            <label><input type="radio" name="entry_mode" value="peptide" checked><span>Substituted peptides</span></label>
+            <label><input type="radio" name="entry_mode" value="protein"><span>Full-length proteins</span></label>
+          </div>
+        </div>
+
+        <label class="check-option" id="base-peptides-option"><input type="checkbox" name="base_peptides">Include base peptides</label>
+        <label class="check-option"><input type="checkbox" name="decoys">Append reversed decoys (<code>rev_</code>)</label>
+
+        <div class="dialog-field">
+          <span class="filter-label">Reference proteome (optional)</span>
+          <label class="file-drop" id="reference-drop">
+            <input type="file" name="reference" accept=".fasta,.fa,.faa,.txt" hidden>
+            <span id="reference-label"><strong>Drop a FASTA</strong> or click to browse</span>
+          </label>
+        </div>
+
+        <details class="dialog-field">
+          <summary>Header templates</summary>
+          <textarea name="header_template" rows="3" spellcheck="false"></textarea>
+          <textarea name="base_header_template" rows="3" spellcheck="false"></textarea>
+          <p class="muted small">Fields: {accession} {mid} {bid} {tok} {gene} {species} {taxid} {aa_sub}
+            {sub_compact} {position} {protein} {mtp_seq} {bp_seq} {ensembl_gene} {ensembl_transcript} {ensembl_protein}</p>
+        </details>
+      </div>
+
+      <p id="export-error" class="error-text"></p>
+      <div class="dialog-actions">
+        <button type="button" class="button" id="cancel-export">Cancel</button>
+        <button type="submit" class="button primary" id="run-export">Download</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="site-footer"></div>
+  <script src="js/layout.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/browse.js"></script>
+</body>
+</html>
