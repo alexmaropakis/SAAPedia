@@ -8,34 +8,32 @@
 // ---------------------------------------------------------------------
 const COLUMNS = [
   { key: "mtp_seq", label: "SAAP", cls: "seq",
+    help: "<b>SAAP (substituted amino acid peptide):</b> the peptide as detected by mass spectrometry, with the substituted residue in red. Click one to open its page.",
     render: (r) => `<a class="saap-link" href="saap.html?id=${r.id}">${highlight(r.mtp_seq, r.sub_index, "sub-residue")}</a>` },
-  { key: "bp_seq", label: "Base peptide", cls: "seq", render: (r) => highlight(r.bp_seq, r.sub_index, "base-residue") },
-  { key: "aa_sub", label: "AAS", title: "Amino acid substitution" },
-  { key: "source_gene", label: "Gene" },
+  { key: "bp_seq", label: "Base peptide", cls: "seq",
+    help: "<b>Base peptide:</b> the same peptide as encoded by the reference proteome, with the residue that is substituted underlined.", render: (r) => highlight(r.bp_seq, r.sub_index, "base-residue") },
+  { key: "aa_sub", label: "AAS" },
+  { key: "source_gene", label: "Gene",
+    render: (r) => (r.source_gene && r.protein_accession ? `<a href="${proteinUrl(r.protein_accession)}">${esc(r.source_gene)}</a>` : r.source_gene ? esc(r.source_gene) : DASH) },
   { key: "ref_proteins", label: "Protein", cls: "truncate" },
   { key: "source_accession", label: "UniProt Accession", render: (r) => uniprotLinks(r.source_accession) },
   { key: "position_in_protein", label: "Position", num: true },
   { key: "n_datasets", label: "Datasets",
     render: (r) => r.datasets.map((d) => `<span class="chip">${esc(d)}</span>`).join(" ") },
-  { key: "n_samples", label: "Samples", num: true, title: "Distinct dataset/sample pairs" },
-  { key: "n_observations", label: "Observations", num: true, visible: false },
-  { key: "best_pep", label: "Best PEP", num: true, render: (r) => sci(r.best_pep), title: "Lowest posterior error probability" },
+  { key: "n_samples", label: "Samples", num: true },
+  { key: "n_observations", label: "TMT sets/tissues", num: true, visible: false },
+  { key: "best_pep", label: "Best PEP", num: true, render: (r) => sci(r.best_pep),
+    help: "<b>Best PEP:</b> the lowest posterior error probability of the SAAP's peptide-spectrum matches across all observations, i.e. the estimated probability that the identification is wrong." },
   { key: "max_positional_probability", label: "Best PosProb", num: true,
-    render: (r) => fixed(r.max_positional_probability, 2), title: "Highest positional probability" },
-  { key: "max_evidence_fragments", label: "Fragments", num: true, visible: false, title: "Most evidence fragments" },
+    render: (r) => fixed(r.max_positional_probability, 2),
+    help: "<b>Best PosProb:</b> the highest positional (localization) probability across observations, i.e. the estimated probability that the substitution is on this residue rather than another residue of the peptide." },
+  { key: "max_evidence_fragments", label: "Fragments", num: true, visible: false,
+    help: "<b>Fragments:</b> the most fragment ions supporting the substituted site in a single observation." },
   { key: "missed_cleavage", label: "Missed cleavage", visible: false, sortable: false, render: (r) => yesNo(r.missed_cleavage) },
   { key: "aas_terminus", label: "AAS at terminus", visible: false, sortable: false,
-    title: "Substitution within two residues of the peptide's N or C terminus",
     render: (r) => (r.aas_terminus ? `${r.aas_terminus}-terminus` : "No") },
   { key: "acquisition", label: "Acquisition", sortable: false,
     render: (r) => (r.acquisition ? r.acquisition.split(";").join(", ") : DASH) },
-  { key: "am_pathogenicity", label: "AlphaMissense", num: true,
-    render: (r) => (r.am_pathogenicity == null ? DASH
-      : `${fixed(r.am_pathogenicity, 2)}${r.am_class ? ` (${AM_CLASSES[r.am_class]})` : ""}`) },
-  { key: "esm1b_llr", label: "ESM1b", num: true, visible: false, render: (r) => fixed(r.esm1b_llr, 2), title: "ESM1b log-likelihood ratio" },
-  { key: "rasp_ddg", label: "RaSP ΔΔG", num: true, visible: false, render: (r) => fixed(r.rasp_ddg, 2) },
-  { key: "gnomad_af", label: "gnomAD AF", num: true, render: (r) => sci(r.gnomad_af), title: "gnomAD allele frequency of the same substitution" },
-  { key: "disordered", label: "Disordered", visible: false, sortable: false, render: (r) => yesNo(r.disordered) },
 ];
 
 // ---------------------------------------------------------------------
@@ -58,11 +56,6 @@ const FILTERS = [
   { key: "missed_cleavage", group: "Peptide", label: "Missed cleavage", type: "yesno" },
   { key: "terminus", group: "Peptide", label: "AAS at peptide terminus", type: "select",
     options: [["N", "N-terminus"], ["C", "C-terminus"], ["none", "Not at a terminus"]] },
-
-  { key: "am_class", group: "Annotation", label: "AlphaMissense", type: "select", options: Object.entries(AM_CLASSES) },
-  { key: "gnomad_status", group: "Annotation", label: "gnomAD", type: "select",
-    options: [["present", "Same variant in gnomAD"], ["absent", "Not in gnomAD"]] },
-  { key: "disordered", group: "Annotation", label: "Disordered region", type: "yesno" },
 ];
 
 // ---------------------------------------------------------------------
@@ -103,6 +96,7 @@ async function load() {
   const params = filterParams();
   params.set("sort", state.sort.key);
   params.set("order", state.sort.dir);
+  rememberList("browse", params);           // SAAP pages step through this list
   params.set("page", state.page);
   params.set("page_size", state.pageSize);
 
@@ -132,7 +126,7 @@ function filtersForExport() {
 // Rendering
 // ---------------------------------------------------------------------
 function showMessage(text) {
-  $("table-body").innerHTML = `<tr><td class="table-message" colspan="${COLUMNS.length + 1}">${esc(text)}</td></tr>`;
+  $("table-body").innerHTML = `<tr><td class="table-message" colspan="${COLUMNS.length + 2}">${esc(text)}</td></tr>`;
 }
 
 function render() {
@@ -141,21 +135,22 @@ function render() {
   const allOnPage = state.items.length > 0 && state.items.every((r) => state.selected.has(r.id));
 
   $("table-head").innerHTML = "<tr>" +
-    `<th class="check"><input type="checkbox" id="select-page" ${allOnPage ? "checked" : ""} aria-label="Select page"></th>` +
+    `<th class="check"><input type="checkbox" id="select-page" ${allOnPage ? "checked" : ""} aria-label="Select page"></th><th class="num row-n">#</th>` +
     cols.map((c) => {
       const arrow = state.sort.key === c.key ? (state.sort.dir === "asc" ? " ▲" : " ▼") : "";
       const sortAttr = c.sortable === false ? "" : `data-sort="${c.key}"`;
-      return `<th ${sortAttr} class="${c.num ? "num" : ""}" title="${esc(c.title || "")}">${c.label}${arrow}</th>`;
+      return `<th ${sortAttr} class="${c.num ? "num" : ""}" title="${esc(c.title || "")}">${c.label}${arrow}${c.help ? help(c.help) : ""}</th>`;
     }).join("") + "</tr>";
 
   $("table-body").innerHTML = state.items.length
-    ? state.items.map((r) => `<tr class="${state.selected.has(r.id) ? "selected" : ""}">` +
+    ? state.items.map((r, i) => `<tr class="${state.selected.has(r.id) ? "selected" : ""}">` +
         `<td class="check"><input type="checkbox" data-id="${r.id}" ${state.selected.has(r.id) ? "checked" : ""} aria-label="Select row"></td>` +
+        `<td class="num row-n">${(state.page - 1) * state.pageSize + i + 1}</td>` +
         cols.map((c) => {
           const html = c.render ? c.render(r) : r[c.key] == null ? DASH : esc(r[c.key]);
           return `<td class="${c.cls || ""} ${c.num ? "num" : ""}">${html}</td>`;
         }).join("") + "</tr>").join("")
-    : `<tr><td class="table-message" colspan="${cols.length + 1}">No SAAPs match these filters</td></tr>`;
+    : `<tr><td class="table-message" colspan="${cols.length + 2}">No SAAPs match these filters</td></tr>`;
 
   $("result-count").textContent = `${state.total.toLocaleString()} of ${state.facets.total.toLocaleString()} SAAPs`;
   $("page-info").textContent = `${state.page} / ${pages}`;
@@ -164,9 +159,8 @@ function render() {
   $("selection-info").innerHTML = state.selected.size
     ? `${state.selected.size.toLocaleString()} selected · <button type="button" class="text-button" id="clear-selection">Clear selection</button>`
     : "";
-  $("export-title").textContent = state.selected.size
-    ? `Export ${state.selected.size.toLocaleString()} selected SAAPs`
-    : `Export ${state.total.toLocaleString()} SAAPs`;
+  $("export-title").textContent = "Export SAAPs";
+  $("export-scope").textContent = `${(state.selected.size || state.total).toLocaleString()} selected`;
 }
 
 function buildFilterPanel() {
@@ -246,6 +240,7 @@ function wireEvents() {
       for (const r of state.items) e.target.checked ? state.selected.add(r.id) : state.selected.delete(r.id);
       return render();
     }
+    if (e.target.closest(".help")) return;             // the "?" explains, it doesn't sort
     const th = e.target.closest("th[data-sort]");
     if (!th) return;
     const key = th.dataset.sort;
@@ -255,9 +250,20 @@ function wireEvents() {
     reload();
   });
 
-  $("table-body").addEventListener("change", (e) => {
-    const id = Number(e.target.dataset.id);
-    e.target.checked ? state.selected.add(id) : state.selected.delete(id);
+  // Shift-click selects (or clears) every row between the last clicked box and this one
+  let anchor = null;
+  $("table-body").addEventListener("mousedown", (e) => {   // stop shift-click from highlighting text
+    if (e.shiftKey && e.target.closest("input[type=checkbox]")) e.preventDefault();
+  });
+  $("table-body").addEventListener("click", (e) => {
+    const box = e.target.closest("input[type=checkbox][data-id]");
+    if (!box) return;
+    const id = Number(box.dataset.id);
+    const ids = state.items.map((r) => r.id);
+    const from = ids.indexOf(anchor), to = ids.indexOf(id);
+    const range = e.shiftKey && from !== -1 ? ids.slice(Math.min(from, to), Math.max(from, to) + 1) : [id];
+    for (const x of range) box.checked ? state.selected.add(x) : state.selected.delete(x);
+    anchor = id;
     render();
   });
 
@@ -289,6 +295,11 @@ function wireEvents() {
 // ---------------------------------------------------------------------
 let templates = null;    // defaults from the server, loaded on first open
 
+// A "?" inside a checkbox label or a <summary> explains; it must not tick or toggle
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".dialog .help")) e.preventDefault();
+});
+
 async function openExport() {
   const form = $("export-form");
   if (!templates) {
@@ -307,6 +318,11 @@ function updateExportForm() {
   const fasta = form.elements.format.value === "fasta";
   const peptides = form.elements.entry_mode.value === "peptide";
   $("fasta-options").hidden = !fasta;
+  $("format-note").textContent = {
+    fasta: "SAAP sequences with UniProt-style headers.",
+    csv: "One row per SAAP with every column in the table, including hidden ones.",
+    pairs: "One row per SAAP with its base peptide, swap, position and protein.",
+  }[form.elements.format.value];
   $("base-peptides-option").hidden = !peptides;
   form.elements.base_header_template.hidden = !(peptides && form.elements.base_peptides.checked);
 }

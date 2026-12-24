@@ -1,99 +1,68 @@
-// SAAP page: one substituted peptide with its evidence, annotations,
+// SAAP page: one substituted peptide with its evidence,
 // per-sample quantification and observations. Uses common.js and structure.js.
 
 const saapId = new URLSearchParams(location.search).get("id");
-
-// ---------------------------------------------------------------------
-// Score interpretation (thresholds as in SAAPedia v1)
-// ---------------------------------------------------------------------
-const raspClass = (v) => (v >= 3 ? "Destabilizing" : v <= -3 ? "Stabilizing" : v > -2 && v < 2 ? "Neutral" : "Uncertain");
 
 function positions(s) {
   const all = (s.positions_all || "").split(",").map(Number).filter(Boolean);
   return all.length ? all : s.position_in_protein ? [s.position_in_protein] : [];
 }
 
-// One labelled value with an optional description; tone "good" or "bad" colors the description
-function metric(label, value, description = "", tone = "", title = "") {
-  return `<div class="metric" title="${esc(title)}">
-    <div class="metric-label">${label}</div>
-    <div class="metric-value">${value ?? DASH}</div>
-    ${description ? `<div class="metric-note ${tone}">${description}</div>` : ""}
-  </div>`;
-}
-
 // ---------------------------------------------------------------------
-// Sections
+// Header
 // ---------------------------------------------------------------------
-function header(s) {
-  const gene = (s.source_gene || "").split(";")[0];
-  const species = [...new Set(s.observations.map((o) => o.species).filter(Boolean))];
-  document.title = `SAAPedia · ${gene || "SAAP"} ${s.aa_sub}`;
-  return `
-    <nav class="crumbs"><a href="browse.html">Browse</a> / <span>${esc(gene || "Unannotated")}</span> / <span>${esc(s.aa_sub)}</span></nav>
-    <h1 class="saap-title">${highlight(s.mtp_seq, s.sub_index, "sub-residue")}</h1>
-    <div class="saap-subtitle">
-      <span class="chip">${esc(s.aa_sub)}</span>
-      ${gene ? `<b>${esc(gene)}</b>` : ""}
-      ${s.protein_description || s.ref_proteins ? `<span>${esc(s.protein_description || s.ref_proteins)}</span>` : ""}
-      ${s.source_accession ? uniprotLinks(s.source_accession) : ""}
-      ${species.map((x) => `<i>${esc(x)}</i>`).join(" ")}
-      <span class="muted">${s.n_samples} samples · ${s.n_datasets} datasets</span>
-    </div>`;
-}
-
-function structureCard(s) {
+// Variant in protein coordinates, e.g. { short: "C94S", hgvs: "p.Cys94Ser" }
+function variantInfo(s) {
   const sites = positions(s);
   const ref = s.bp_seq[s.sub_index], alt = s.mtp_seq[s.sub_index];
-  const proteinResidue = s.protein_sequence && sites.length ? s.protein_sequence[sites[0] - 1] : null;
+  if (!sites.length) return { short: null, hgvs: null, note: "Not positioned in a protein" };
+  const proteinResidue = s.protein_sequence ? s.protein_sequence[sites[0] - 1] : null;
   const mismatch = proteinResidue && proteinResidue !== ref && !("IL".includes(proteinResidue) && "IL".includes(ref));
-  const variant = sites.length ? `${ref}${sites[0]}${alt}` : null;
-  const variantNote = !variant ? "Not positioned"
-    : mismatch ? `Protein has ${proteinResidue}${sites[0]}, not ${ref}`
-    : `p.${AA3[ref] || ref}${sites[0]}${AA3[alt] || alt}${sites.length > 1 ? ` · ${sites.length} repeat sites` : ""}`;
-
-  return `<section class="card"><h2>Structure &amp; function</h2><div class="metrics">
-    ${metric("Variant", variant && `<span class="mono">${variant}</span>`, variantNote, mismatch ? "bad" : "")}
-    ${metric("AlphaMissense", s.am_pathogenicity == null ? null : s.am_pathogenicity.toFixed(3),
-      AM_CLASSES[s.am_class] || "Not available", s.am_class === "LPath" ? "bad" : "",
-      "AlphaMissense pathogenicity · likely benign < 0.34 · ambiguous 0.34–0.564 · likely pathogenic > 0.564")}
-    ${metric("ESM1b", s.esm1b_llr == null ? null : s.esm1b_llr.toFixed(1),
-      s.esm1b_llr == null ? "Not available" : s.esm1b_llr < -7.5 ? "Predicted pathogenic" : "Predicted benign",
-      s.esm1b_llr != null && s.esm1b_llr < -7.5 ? "bad" : "",
-      "ESM1b log-likelihood ratio, substituted vs reference residue · predicted pathogenic < −7.5 (Brandes et al., 2023)")}
-    ${metric("RaSP ΔΔG", s.rasp_ddg == null ? null : `${signed(s.rasp_ddg, 2)} kcal/mol`,
-      s.rasp_ddg == null ? "Not available" : raspClass(s.rasp_ddg), s.rasp_ddg >= 3 ? "bad" : "",
-      "RaSP predicted change in folding stability, positive = destabilizing (Blaabjerg et al., 2023)")}
-    ${metric("Sequence context", s.disordered == null ? null : s.disordered ? "Disordered" : "Ordered",
-      "", "", "UniProt MobiDB-lite disordered regions")}
-  </div></section>`;
+  return {
+    short: `${ref}${sites[0]}${alt}`,
+    hgvs: `p.${AA3[ref] || ref}${sites[0]}${AA3[alt] || alt}`,
+    note: mismatch ? `Protein has ${proteinResidue}${sites[0]}, not ${ref}`
+      : sites.length > 1 ? `also at ${sites.slice(1).join(", ")} (repeated peptide)` : "",
+    mismatch,
+  };
 }
 
-function evidenceCard(s) {
-  const raas = s.samples.map((x) => x.raas).filter((v) => v != null).sort((a, b) => a - b);
-  const gnomad = !s.gnomad_status ? [null, "Not checked"]
-    : s.gnomad_status === "unmapped" ? ["Not mapped", "No Ensembl transcript identical to this protein"]
-    : s.gnomad_status === "absent" ? ["Absent", "Not a known polymorphism", "good"]
-    : [`AF ${sci(s.gnomad_af)}`, "Known polymorphism", "bad"];
+function header(s) {
+  const gene = (s.source_gene || "").split(";")[0];
+  const name = s.protein_description || s.ref_proteins;
+  const species = [...new Set(s.observations.map((o) => o.species).filter(Boolean))];
+  const v = variantInfo(s);
+  document.title = `SAAPedia · ${gene || "SAAP"} ${v.short || s.aa_sub}`;
 
-  return `<section class="card"><h2>Evidence &amp; validity</h2><div class="metrics">
-    ${metric("Best PEP", s.best_pep == null ? null : sci(s.best_pep),
-      s.best_pep == null ? "Not reported" : s.best_pep <= 0.01 ? "Confident identification (≤ 0.01)" : "Above 0.01",
-      s.best_pep == null ? "" : s.best_pep <= 0.01 ? "good" : "bad",
-      "Lowest posterior error probability of the SAAP identification across datasets")}
-    ${metric("Positional probability", s.max_positional_probability == null ? null : s.max_positional_probability.toFixed(2),
-      s.max_positional_probability == null ? "Not reported" : s.max_positional_probability >= 0.9 ? "Site localized (≥ 0.9)" : "Below 0.9: site uncertain",
-      s.max_positional_probability == null ? "" : s.max_positional_probability >= 0.9 ? "good" : "bad")}
-    ${metric("Samples", s.n_samples.toLocaleString(),
-      `${s.n_datasets} datasets${s.samples.length ? ` · <a href="#" data-tab="samples">View</a> · <a href="${API}/saaps/${s.id}/samples.csv" download>Download CSV</a>` : ""}`)}
-    ${metric("RAAS", s.raas_median == null ? null : s.raas_median.toFixed(2),
-      raas.length ? `Median of ${raas.length} samples · ${raas[0].toFixed(1)} to ${raas[raas.length - 1].toFixed(1)}` : "No sample-level quantification",
-      "", "log10 ratio of SAAP to base-peptide abundance: −2 means the substituted form is 1% as abundant")}
-    ${metric("Evidence fragments", s.max_evidence_fragments,
-      s.max_evidence_fragments ? "Most fragment ions supporting the site" : "Not reported")}
-    ${metric("gnomAD", gnomad[0], gnomad[1], gnomad[2] || "",
-      "gnomAD v4 germline variants producing this exact substitution")}
-  </div></section>`;
+  const geneHtml = gene ? (s.protein_accession ? `<a href="${proteinUrl(s.protein_accession)}">${esc(gene)}</a>` : esc(gene)) : "";
+  const ids = [geneHtml, s.source_accession ? uniprotLinks(s.source_accession) : ""].filter(Boolean).join(", ");
+  const protein = name ? `${esc(name)}${ids ? ` (${ids})` : ""}` : ids || `<span class="muted">Unannotated protein</span>`;
+  const variant = v.hgvs
+    ? `<span class="mono">${v.hgvs}</span>${v.note ? ` <span class="muted small">(${esc(v.note)})</span>` : ""}`
+    : `<span class="mono">${esc(s.aa_sub)}</span>`;
+
+  const stat = (label, value, text) => `<div><dt>${label}</dt><dd>${value ?? DASH}${help(text)}</dd></div>`;
+  const parts = [protein, variant, species.map((x) => `<i>${esc(x)}</i>`).join(", ")].filter(Boolean);
+
+  return `
+    <div class="crumb-bar"><nav class="crumbs"><a href="browse.html">Browse</a> / ${s.protein_accession
+      ? `<a href="${proteinUrl(s.protein_accession)}">${esc(gene || s.protein_accession)}</a>`
+      : `<span>${esc(gene || "Unannotated")}</span>`} / <span>${esc(v.short || s.aa_sub)}</span></nav><div class="list-nav" id="list-nav"></div></div>
+    <div class="saap-seqs">
+      <span class="seq-label">Base peptide</span><h1 class="saap-title">${highlight(s.bp_seq, s.sub_index, "base-residue")}</h1>
+      <span class="seq-label">SAAP</span><div class="saap-title">${highlight(s.mtp_seq, s.sub_index, "sub-residue")}</div>
+    </div>
+    <p class="saap-subtitle divided">${parts.map((x) => `<span>${x}</span>`).join("")}</p>
+    <dl class="saap-stats divided">
+      ${stat("Best PEP", s.best_pep == null ? null : sci(s.best_pep), "<b>Best PEP:</b> the lowest posterior error probability across all observations, i.e. the estimated probability that the identification is wrong.")}
+      ${stat("Best localization probability", s.max_positional_probability == null ? null : s.max_positional_probability.toFixed(2),
+        "<b>Best localization probability:</b> the highest positional probability across observations, i.e. the estimated probability that the substitution is on this residue rather than another residue of the peptide.")}
+      ${stat("Most ion fragments", s.max_evidence_fragments, "<b>Most ion fragments:</b> the most fragment ions supporting the substituted site in a single observation.")}
+    </dl>
+    <dl class="saap-stats saap-context">
+      <div><dt>Protein region</dt><dd><span id="ctx-region"><span class="muted">…</span></span>${help(HELP.region)}</dd></div>
+      <div><dt>Nearby sites</dt><dd class="ctx-list"><span id="ctx-nearby"><span class="muted">…</span></span>${help(HELP.nearby)}</dd></div>
+    </dl>`;
 }
 
 // Base peptide and SAAP aligned under their stretch of the protein
@@ -116,22 +85,24 @@ function alignment(s) {
   const last = start ? start + s.bp_seq.length - 1 : null;
   html += line("Base", start, pad + highlight(s.bp_seq, s.sub_index, "base-residue"), last);
   html += line("SAAP", start, pad + highlight(s.mtp_seq, s.sub_index, "sub-residue"), last);
-  return `<section class="card"><h2>Alignment</h2><div class="alignment">${html}</div></section>`;
+  return `<div class="alignment">${html}</div>`;
 }
 
 // ---------------------------------------------------------------------
 // Tabs: Samples, Datasets, Structure, Details
 // ---------------------------------------------------------------------
+// Column sort of the Samples and Datasets tables; null key keeps the server's order
+const tableSort = { samples: { key: null, dir: "asc" }, datasets: { key: null, dir: "asc" } };
+
 function samplesTab(s) {
   if (!s.samples.length) return `<p class="muted">No sample-level quantification for this SAAP; see Datasets.</p>`;
-  const rows = s.samples.map((x, i) => ({ n: i + 1, ...x }));
-  return `<div class="tab-toolbar"><span class="muted">${s.samples.length.toLocaleString()} samples · RAAS = log10(SAAP / base peptide)</span>
+  return `<div class="tab-toolbar"><span></span>
       <a class="button small" href="${API}/saaps/${s.id}/samples.csv" download>Download CSV</a></div>
-    <div class="table-wrap">${dataTable(rows, [
-      ["n", "#", (v) => v], ["dataset", "Dataset"], ["sample", "Sample ID"], ["tmt_set", "TMT Set"], ["acquisition_type", "Acquisition"], ["group", "Group"], ["tissue", "Tissue"],
+    <div class="table-wrap">${dataTable(s.samples, [
+      ["dataset", "Dataset"], ["sample", "Sample ID"], ["tmt_set", "TMT Set"], ["acquisition_type", "Acquisition"], ["group", "Group"], ["tissue", "Tissue"],
       ["species", "Species"], ["digest", "Digest"], ["raas", "RAAS", (v) => fixed(v, 2)], ["raas_method", "RAAS level"],
       ["saap_pep", "PEP", sci], ["positional_probability", "PosProb", (v) => fixed(v, 2)],
-    ])}</div>`;
+    ], tableSort.samples)}</div>`;
 }
 
 function datasetsTab(s) {
@@ -139,19 +110,21 @@ function datasetsTab(s) {
     ["dataset", "Dataset"], ["tmt_tissue", "TMT Set / Tissue"], ["digest", "Digest"], ["species", "Species"],
     ["acquisition_type", "Acquisition"], ["saap_pep", "PEP", sci],
     ["positional_probability", "PosProb", (v) => fixed(v, 3)], ["n_evidence_fragments", "Fragments", (v) => v ?? DASH],
-  ])}</div>`;
+  ], tableSort.datasets)}</div>`;
 }
 
 function detailsTab(s) {
+  const v = variantInfo(s);
   const rows = [
-    ["Base peptide", s.bp_seq], ["UniProt (source)", s.source_accession], ["Protein accession", s.protein_accession],
-    ["Ensembl gene", s.ensembl_gene], ["Ensembl transcript", s.ensembl_transcript], ["Ensembl protein", s.ensembl_protein],
+    ["Variant", v.short ? `${v.short} (${v.hgvs})` : s.aa_sub], ["Substitution", s.aa_sub],
+    ["Base peptide", s.bp_seq], ["SAAP", s.mtp_seq], ["UniProt (source)", s.source_accession], ["Protein accession", s.protein_accession],
     ["Protein length", s.protein_length], ["Position(s) in protein", s.positions_all || s.position_in_protein],
-    ["Peptide start", s.peptide_starts_all || s.peptide_start], ["Annotation source", s.annotation_source],
+    ["Peptide start", s.peptide_starts_all || s.peptide_start],
     ["SAAPedia ID", s.id],
   ];
-  return `<dl class="details">${rows.map(([k, v]) =>
-    `<dt>${k}</dt><dd>${v == null || v === "" ? DASH : esc(v)}</dd>`).join("")}</dl>`;
+  return `<h3 class="tab-heading">Alignment to the protein</h3>${alignment(s)}
+    <h3 class="tab-heading">Identifiers</h3><dl class="details">${rows.map(([k, val]) =>
+    `<dt>${k}</dt><dd>${val == null || val === "" ? DASH : esc(val)}</dd>`).join("")}</dl>`;
 }
 
 const TABS = [
@@ -161,7 +134,10 @@ const TABS = [
   ["details", "Details"],
 ];
 
+let currentTab = "samples";
+
 function showTab(s, name) {
+  currentTab = name;
   for (const button of document.querySelectorAll(".tabs button")) button.classList.toggle("active", button.dataset.tab === name);
   const panel = $("tab-panel");
   if (name === "samples") panel.innerHTML = samplesTab(s);
@@ -170,20 +146,49 @@ function showTab(s, name) {
   if (name === "structure") showStructure(s, panel);
 }
 
+const structureState = { color: "plddt" };
+
 async function showStructure(s, panel) {
   const accession = s.protein_accession || (s.source_accession || "").split(";")[0];
   if (!accession) {
     panel.innerHTML = `<p class="muted">No protein accession, so no structure to show.</p>`;
     return;
   }
-  panel.innerHTML = `<div id="saap-structure" class="saap-structure"></div>
-    <p class="muted small">AlphaFold model for ${esc(accession)}; this substitution in <span class="substitution">coral</span>.</p>`;
+  panel.innerHTML = `<p class="muted">Loading the AlphaFold model…</p>`;
   const response = await fetch(`${API}/structure/${accession}`);
   if (!response.ok) {
     panel.innerHTML = `<p class="muted">${esc((await response.json()).detail || "No structure available")}.</p>`;
     return;
   }
-  drawProtein("saap-structure", await response.text(), positions(s), { sphereSize: 2.2, spinSpeed: 0.4 });
+  const pdb = await response.text();
+  const v = variantInfo(s);
+  const sites = positions(s);
+  const features = (await uniprotEntry(accession))?.features || [];
+  const hoverLabels = Object.fromEntries(sites.map((p) =>
+    [p, siteHoverText(`${s.bp_seq[s.sub_index]}${p}${s.mtp_seq[s.sub_index]}`, domainsAt(features, p))]));
+  structurePanel(panel, { pdb, accession, sites, siteText: v.short || s.aa_sub, hoverLabels,
+    sphereSize: 2.2, spinSpeed: 0.4, state: structureState });
+}
+
+// UniProt entry for the SAAP's protein (features and sequence), or null
+async function uniprotEntry(accession) {
+  try {
+    const response = await fetch(`${API}/proteins/${encodeURIComponent(accession)}/uniprot`);
+    const u = response.ok ? await response.json() : null;
+    return u && u.available ? u : null;
+  } catch {
+    return null;
+  }
+}
+
+// Fill the header's Protein region and Nearby sites once UniProt arrives
+async function showContext(s) {
+  const accession = s.protein_accession || (s.source_accession || "").split(";")[0];
+  const sites = positions(s);
+  const u = accession && sites.length ? await uniprotEntry(accession) : null;
+  const [region, nearby] = u ? siteContextHtml(u.features, sites, u.sequence, { regionSep: ", ", detail: true }) : [null, null];
+  $("ctx-region").innerHTML = region || DASH;
+  $("ctx-nearby").innerHTML = nearby || DASH;
 }
 
 // ---------------------------------------------------------------------
@@ -199,21 +204,34 @@ async function init() {
   const s = await response.json();
 
   page.innerHTML = header(s) +
-    `<div class="saap-split">${structureCard(s)}${evidenceCard(s)}</div>` +
-    alignment(s) +
     `<section class="card">
       <div class="tabs">${TABS.map(([key, label, count]) =>
         `<button type="button" data-tab="${key}">${label}${count ? ` <span class="muted">${count(s).toLocaleString()}</span>` : ""}</button>`).join("")}</div>
       <div id="tab-panel" class="tab-panel"></div>
     </section>`;
+  showContext(s);
 
   page.addEventListener("click", (e) => {
+    // Header click: sort by that column, ascending first, then toggle
+    if (e.target.closest(".help")) return;
+    const th = e.target.closest("th[data-sort]");
+    if (th && tableSort[currentTab]) {
+      const sort = tableSort[currentTab];
+      sort.dir = sort.key === th.dataset.sort && sort.dir === "asc" ? "desc" : "asc";
+      sort.key = th.dataset.sort;
+      const scrollLeft = $("tab-panel").querySelector(".table-wrap")?.scrollLeft || 0;
+      showTab(s, currentTab);
+      const wrap = $("tab-panel").querySelector(".table-wrap");
+      if (wrap) wrap.scrollLeft = scrollLeft;
+      return;
+    }
     const tab = e.target.closest("[data-tab]");
     if (!tab) return;
     e.preventDefault();
     showTab(s, tab.dataset.tab);
     if (tab.tagName === "A") $("tab-panel").scrollIntoView({ behavior: "smooth" });
   });
+  listNav($("list-nav"), { name: "browse", idsUrl: "saaps/ids", current: s.id, href: (id) => `saap.html?id=${id}`, noun: "SAAP" });
   // A link ending in #structure, #datasets, ... opens that tab
   const requested = location.hash.slice(1);
   showTab(s, TABS.some(([key]) => key === requested) ? requested : "samples");

@@ -1,23 +1,24 @@
 """Export SAAPs as UniProt-style FASTA, a full CSV, or SAAP-BP pairs (as in SAAPedia v1).
 
-FASTA header (peptide entries):
-    >sp|{accession}-SAAP{n}-{tok}|{gene}-mut {gene} substituted SAAP{n} \
-        OS={species} OX={taxid} GN={gene} PE=1 SV=1
-{n} is the 1-based export order, so numbering is contiguous within one file.
-{tok} labels the dataset(s) the SAAP was observed in.
+FASTA headers keep UniProt's layout, so search engines parse them as usual:
+    >sp|P68871-SAAP1|HBB_C94S Hemoglobin subunit beta C94S SAAP OS=Homo sapiens OX=9606 GN=HBB PE=1 SV=1
+    db|accession    |entry name|description                     |OS, OX, GN, PE, SV
+The accession is the protein's plus SAAP{n} ({n}: 1-based export order, so ids are
+unique within a file); the entry name is GENE_VARIANT. With a reference proteome,
+the reference entries come first and the SAAP entries are appended after them.
 """
 
 from __future__ import annotations
 
 import re
 
-DEFAULT_HEADER = (">sp|{accession}-{mid}-{tok}|{gene}-mut {gene} substituted {mid} "
+DEFAULT_HEADER = (">sp|{accession}-{mid}|{gene}_{variant} {protein_description} {variant} SAAP "
                   "OS={species} OX={taxid} GN={gene} PE=1 SV=1")
-BASE_HEADER = (">sp|{accession}-{bid}-{tok}|{gene}-base {gene} base peptide {bid} "
+BASE_HEADER = (">sp|{accession}-{bid}|{gene}_{variant}_BP {protein_description} {variant} base peptide "
                "OS={species} OX={taxid} GN={gene} PE=1 SV=1")
 # Full-length protein with the substitution applied in place (multi-protease searches);
 # the unmodified proteins come from the user's reference proteome.
-PROTEIN_HEADER = (">sp|{accession}-{mid}-{tok}|{gene}-mut {gene} substituted {mid} {sub_compact}@{position} "
+PROTEIN_HEADER = (">sp|{accession}-{mid}|{gene}_{variant} {protein_description} {variant} substituted protein "
                   "OS={species} OX={taxid} GN={gene} PE=1 SV=1")
 
 SPECIES = {"homo sapiens": ("Homo sapiens", "9606"), "mus musculus": ("Mus musculus", "10090")}
@@ -27,26 +28,21 @@ CSV_COLUMNS = [
     ("mtp_seq", "SAAP"), ("bp_seq", "BP"), ("aa_sub", "AAS"),
     ("source_gene", "Gene"), ("source_accession", "UniProt"), ("ref_proteins", "RefProteins"),
     ("protein_accession", "Protein accession"), ("positions_all", "Position in protein"),
-    ("n_samples", "N Samples"), ("n_datasets", "N Datasets"), ("raas_median", "Median RAAS"),
+    ("n_samples", "N Samples"), ("n_observations", "N TMT sets/tissues"), ("n_datasets", "N Datasets"), ("raas_median", "Median RAAS"),
     ("datasets", "Datasets"), ("digests", "Digests"), ("species", "Species"),
     ("acquisition", "Data acquisition"),
     ("best_pep", "Best PEP"), ("max_positional_probability", "Max positional probability"),
     ("max_evidence_fragments", "Max evidence fragments"),
     ("missed_cleavage", "Missed cleavage"), ("aas_at_peptide_terminus", "AAS at peptide terminus"),
     ("aas_terminus", "AAS terminus (N/C)"),
-    ("gnomad_status", "gnomAD"), ("gnomad_af", "gnomAD AF (same substitution)"),
-    ("am_pathogenicity", "AlphaMissense pathogenicity"), ("esm1b_llr", "ESM1b LLR"),
-    ("rasp_ddg", "RaSP ddG (kcal/mol)"), ("disordered", "Disordered region (MobiDB-lite)"),
 ]
 
 PAIR_COLUMNS = [
     ("mtp_seq", "SAAP"), ("bp_seq", "BP"), ("aa_sub", "Substitution"), ("swap", "Swap (BP>SAAP)"),
     ("positions", "Position in protein"), ("peptide_starts", "Peptide start"),
-    ("n_positions", "Occurrences"), ("ensembl_gene", "Ensembl gene ID"),
-    ("ensembl_transcript", "Ensembl transcript ID"), ("ensembl_protein", "Ensembl protein ID"),
+    ("n_positions", "Occurrences"),
     ("source_gene", "Gene"), ("source_accession", "Protein accession"),
     ("description", "Protein description"), ("protein_length", "Protein length"),
-    ("annotation_source", "Annotation source"),
 ]
 
 
@@ -149,9 +145,9 @@ def generate_fasta(rows: list[dict], *, token: str = "", species: str = "Homo sa
                    include_decoys: bool = False, reference_fasta: str | None = None,
                    header_template: str | None = None, base_header_template: str | None = None,
                    line_width: int = 60, skipped: list[str] | None = None) -> str:
-    """FASTA text for `rows`. `token` labels every header; when empty, each SAAP is
-    labelled with its own datasets. Reversed '>rev_' decoys of every entry
-    (reference included) are appended after all targets."""
+    """FASTA text for `rows`: the reference proteome (if given), then the SAAP entries
+    appended after it, then reversed '>rev_' decoys of every entry (if asked).
+    {tok} (the dataset labels) stays available to custom header templates."""
     skipped = skipped if skipped is not None else []
     protein_mode = entry_mode == "protein"
     header_template = header_template or (PROTEIN_HEADER if protein_mode else DEFAULT_HEADER)
@@ -163,6 +159,7 @@ def generate_fasta(rows: list[dict], *, token: str = "", species: str = "Homo sa
             header = template.format(**fields)
         except (KeyError, IndexError, ValueError):
             header = fallback.format(**fields)    # a bad custom template never breaks export
+        header = re.sub(r" {2,}", " ", header).strip()          # an empty field leaves no gap
         return header if header.startswith(">") else ">" + header
 
     entries: list[tuple[str, str]] = []
@@ -182,8 +179,10 @@ def generate_fasta(rows: list[dict], *, token: str = "", species: str = "Homo sa
             "mtp_seq": r["mtp_seq"], "bp_seq": r["bp_seq"],
             "protein": first_value(r["ref_proteins"]),
             "position": r["position_in_protein"] or "",
-            "ensembl_gene": r["ensembl_gene"] or "", "ensembl_transcript": r["ensembl_transcript"] or "",
-            "ensembl_protein": r["ensembl_protein"] or "", "protein_description": r["protein_description"] or "",
+            # C94S, or C2S when the site is unknown
+            "variant": (f"{r['bp_seq'][r['sub_index']]}{r['position_in_protein']}{r['mtp_seq'][r['sub_index']]}"
+                        if r["position_in_protein"] else compact_sub(r["aa_sub"])),
+            "protein_description": r["protein_description"] or "",
         }
         if protein_mode:
             variants, error = substituted_proteins(r)
@@ -191,7 +190,8 @@ def generate_fasta(rows: list[dict], *, token: str = "", species: str = "Homo sa
                 skipped.append(f"SAAP {r['id']} ({r['mtp_seq']}): {error}")
                 continue
             for pos, seq in variants:
-                vfields = {**fields, "position": pos}
+                vfields = {**fields, "position": pos,
+                           "variant": f"{r['bp_seq'][r['sub_index']]}{pos}{r['mtp_seq'][r['sub_index']]}"}
                 if len(variants) > 1:       # repeated peptide: one entry per candidate site
                     vfields["mid"] = f"{fields['mid']}-p{pos}"
                 entries.append((render(header_template, vfields, PROTEIN_HEADER), seq))
@@ -202,8 +202,9 @@ def generate_fasta(rows: list[dict], *, token: str = "", species: str = "Homo sa
                 seen_base.add(r["bp_seq"])
                 entries.append((render(base_header_template, fields, BASE_HEADER), r["bp_seq"]))
 
+    # The SAAPs are appended to the reference proteome
     if reference_fasta:
-        entries.extend(parse_fasta(reference_fasta))
+        entries = parse_fasta(reference_fasta) + entries
 
     def wrap(seq):
         return "\n".join(seq[i:i + line_width] for i in range(0, len(seq), line_width)) if line_width > 0 else seq

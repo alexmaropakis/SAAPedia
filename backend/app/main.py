@@ -11,7 +11,6 @@ import os
 import re
 import sqlite3
 import urllib.error
-import urllib.request
 from contextlib import closing
 from pathlib import Path
 from typing import Annotated, Literal
@@ -22,6 +21,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import export as exporter
+from . import uniprot
+from .util import fetch_url
 
 BACKEND = Path(__file__).resolve().parent.parent
 DB_PATH = Path(os.environ.get("SAAP_DB_PATH", BACKEND / "saap.db"))
@@ -32,13 +33,12 @@ UNIPROT_ACCESSION = re.compile(r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][
 if not DB_PATH.exists():
     raise RuntimeError(f"{DB_PATH} not found. Build it with: python3 scripts/build_database.py")
 
-BOOLEAN_COLUMNS = {"missed_cleavage", "aas_at_peptide_terminus", "disordered"}
-BOOLEAN_FILTERS = {"missed_cleavage", "disordered"}
+BOOLEAN_COLUMNS = {"missed_cleavage", "aas_at_peptide_terminus"}
+BOOLEAN_FILTERS = {"missed_cleavage"}
 SORTABLE = {
     "mtp_seq", "bp_seq", "aa_sub", "source_gene", "ref_proteins", "source_accession",
     "position_in_protein", "n_datasets", "n_samples", "n_observations", "best_pep",
-    "max_positional_probability", "max_evidence_fragments", "am_pathogenicity",
-    "esm1b_llr", "rasp_ddg", "gnomad_af",
+    "max_positional_probability", "max_evidence_fragments",
 }
 
 app = FastAPI(title="SAAPedia API", description="Amino acid substitutions from alternate RNA decoding.")
@@ -76,9 +76,6 @@ class Filters(BaseModel):
     acquisition: Literal["DDA", "DIA", "both"] | None = Field(None, description="Observed only by DDA, only by DIA, or by both")
     missed_cleavage: bool | None = None
     terminus: Literal["N", "C", "none"] | None = Field(None, description="Substitution within two residues of the N or C terminus")
-    am_class: Literal["LPath", "Amb", "LBen"] | None = None
-    gnomad_status: Literal["present", "absent", "unmapped"] | None = None
-    disordered: bool | None = None
 
 
 class ListParams(Filters):
@@ -109,7 +106,7 @@ def where_clause(f: Filters):
     if f.terminus:
         parts.append("aas_terminus IS NULL" if f.terminus == "none" else "aas_terminus = ?")
         args += [] if f.terminus == "none" else [f.terminus]
-    for col in ("aa_from", "aa_to", "am_class", "gnomad_status"):
+    for col in ("aa_from", "aa_to"):
         if getattr(f, col) is not None:
             parts.append(f"{col} = ?")
             args.append(getattr(f, col))
@@ -155,6 +152,19 @@ def tmt_order(column):
             f"{column}")
 
 
+def healthy_first(table: str) -> str:
+    """ORDER BY term putting healthy-tissue datasets before the rest."""
+    return (f"(SELECT d.category LIKE 'Healthy%' FROM dataset_info d WHERE d.name = {table}.dataset) DESC, "
+            f"(SELECT d.id FROM dataset_info d WHERE d.name = {table}.dataset)")
+
+
+@app.get("/api/saaps/ids", summary="Every matching SAAP id, in list order (for previous/next on SAAP pages)")
+def list_saap_ids(params: Annotated[ListParams, Query()]):
+    where, args = where_clause(params)
+    with closing(connect()) as db:
+        return [r[0] for r in db.execute(f"SELECT id FROM saap {where} {order_clause(params.sort, params.order)}", args)]
+
+
 @app.get("/api/saaps/{saap_id}", summary="One SAAP with its observations and per-sample quantification")
 def get_saap(saap_id: int):
     with closing(connect()) as db:
@@ -162,9 +172,9 @@ def get_saap(saap_id: int):
         if row is None:
             raise HTTPException(404, "SAAP not found")
         observations = db.execute(
-            f"SELECT * FROM observation WHERE saap_id = ? ORDER BY {tmt_order('tmt_tissue')}", [saap_id]).fetchall()
+            f"SELECT * FROM observation WHERE saap_id = ? ORDER BY {healthy_first('observation')}, {tmt_order('tmt_tissue')}", [saap_id]).fetchall()
         samples = db.execute(
-            f"SELECT * FROM sample WHERE saap_id = ? ORDER BY {tmt_order('tmt_set')}, sample", [saap_id]).fetchall()
+            f"SELECT * FROM sample WHERE saap_id = ? ORDER BY {healthy_first('sample')}, {tmt_order('tmt_set')}, sample", [saap_id]).fetchall()
     return {**to_dict(row), "observations": [dict(o) for o in observations],
             "samples": [dict(x) for x in samples]}
 
@@ -175,7 +185,7 @@ def saap_samples_csv(saap_id: int):
                "saap_pep", "positional_probability"]
     with closing(connect()) as db:
         quoted = ", ".join(f'"{c}"' for c in columns)      # "group" is an SQL keyword
-        rows = db.execute(f"SELECT {quoted} FROM sample WHERE saap_id = ? ORDER BY {tmt_order('tmt_set')}, sample",
+        rows = db.execute(f"SELECT {quoted} FROM sample WHERE saap_id = ? ORDER BY {healthy_first('sample')}, {tmt_order('tmt_set')}, sample",
                           [saap_id]).fetchall()
     return csv_response([(c, c) for c in columns], [dict(r) for r in rows], f"saap_{saap_id}_samples.csv")
 
@@ -288,6 +298,157 @@ def header_templates():
     return {"peptide": exporter.DEFAULT_HEADER, "protein": exporter.PROTEIN_HEADER, "base": exporter.BASE_HEADER}
 
 
+# ---------------------------------------------------------------------
+# Proteins: SAAPs grouped by the UniProt protein they map to
+# ---------------------------------------------------------------------
+PROTEIN_SORTABLE = {"gene", "protein_accession", "length", "n_saaps", "n_sites", "n_samples", "n_observations", "n_datasets"}
+
+
+def site_positions(row):
+    """Every candidate site of a SAAP in its protein (a repeated peptide has several)."""
+    sites = [int(p) for p in (row["positions_all"] or "").split(",") if p.strip().isdigit()]
+    return sites or ([row["position_in_protein"]] if row["position_in_protein"] else [])
+
+
+def main_gene(genes):
+    """Most common first gene name among a protein's SAAPs ('HBB;HBD' counts as HBB)."""
+    firsts = [g.split(";")[0] for g in genes if g]
+    return max(set(firsts), key=firsts.count) if firsts else None
+
+
+def protein_summaries(db):
+    """One summary per protein accession, built from its SAAPs."""
+    samples = dict(db.execute("""
+        SELECT s.protein_accession, COUNT(DISTINCT x.dataset || '|' || x.sample)
+        FROM sample x JOIN saap s ON s.id = x.saap_id
+        WHERE s.protein_accession IS NOT NULL GROUP BY s.protein_accession""").fetchall())
+    observations = dict(db.execute("""
+        SELECT s.protein_accession, COUNT(DISTINCT o.dataset || '|' || COALESCE(o.tmt_tissue, ''))
+        FROM observation o JOIN saap s ON s.id = o.saap_id
+        WHERE s.protein_accession IS NOT NULL GROUP BY s.protein_accession""").fetchall())
+    groups = {}
+    for r in db.execute("""SELECT protein_accession, source_gene, protein_description, protein_length,
+                                  positions_all, position_in_protein, datasets
+                           FROM saap WHERE protein_accession IS NOT NULL"""):
+        g = groups.setdefault(r["protein_accession"], {"genes": [], "description": r["protein_description"],
+                                                       "length": r["protein_length"], "sites": set(),
+                                                       "datasets": set(), "n_saaps": 0})
+        g["genes"].append(r["source_gene"])
+        g["sites"].update(site_positions(r))
+        g["datasets"].update((r["datasets"] or "").split(";"))
+        g["n_saaps"] += 1
+    return [{"protein_accession": acc, "gene": main_gene(g["genes"]), "description": g["description"],
+             "length": g["length"], "n_saaps": g["n_saaps"], "n_sites": len(g["sites"]),
+             "n_samples": samples.get(acc), "n_observations": observations.get(acc, 0),
+             "n_datasets": len(g["datasets"] - {""}),
+             "positions": sorted(g["sites"])}
+            for acc, g in groups.items()]
+
+
+def sorted_proteins(q: str, sort: str, order: str) -> list[dict]:
+    """Protein summaries matching `q`, sorted by `sort` (empty values last; ties by accession)."""
+    with closing(connect()) as db:
+        items = protein_summaries(db)
+    if q.strip():
+        needle = q.strip().lower()
+        items = [p for p in items if any(needle in (p[k] or "").lower()
+                                         for k in ("protein_accession", "gene", "description"))]
+    present = [p for p in items if p[sort] is not None]
+    present.sort(key=lambda p: p["protein_accession"])
+    present.sort(key=lambda p: p[sort].lower() if isinstance(p[sort], str) else p[sort], reverse=order == "desc")
+    return present + [p for p in items if p[sort] is None]
+
+
+@app.get("/api/proteins/ids", summary="Every matching protein accession, in list order (for previous/next)")
+def list_protein_ids(q: str = "", sort: str = "n_saaps", order: Literal["asc", "desc"] = "desc"):
+    if sort not in PROTEIN_SORTABLE:
+        raise HTTPException(400, f"Cannot sort by {sort!r}")
+    return [p["protein_accession"] for p in sorted_proteins(q, sort, order)]
+
+
+@app.get("/api/proteins", summary="List proteins with SAAPs (searched, sorted, paged)")
+def list_proteins(q: str = "", sort: str = "n_saaps", order: Literal["asc", "desc"] = "desc",
+                  page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=1000)):
+    if sort not in PROTEIN_SORTABLE:
+        raise HTTPException(400, f"Cannot sort by {sort!r}")
+    items = sorted_proteins(q, sort, order)
+    start = (page - 1) * page_size
+    return {"total": len(items), "page": page, "page_size": page_size, "items": items[start:start + page_size]}
+
+
+@app.get("/api/proteins/{accession}", summary="One protein with its sequence and SAAPs")
+def get_protein(accession: str):
+    with closing(connect()) as db:
+        rows = db.execute("""SELECT * FROM saap WHERE protein_accession = ?
+                             ORDER BY (position_in_protein IS NULL), position_in_protein, id""", [accession]).fetchall()
+        if not rows:
+            raise HTTPException(404, "No SAAPs on this protein")
+        species = [r[0] for r in db.execute(f"""
+            SELECT DISTINCT species FROM observation WHERE species IS NOT NULL
+            AND saap_id IN ({", ".join("?" for _ in rows)}) ORDER BY species""", [r["id"] for r in rows])]
+        summary = next(p for p in protein_summaries(db) if p["protein_accession"] == accession)
+    first = rows[0]
+    saap_columns = ["id", "mtp_seq", "bp_seq", "aa_sub", "aa_from", "aa_to", "sub_index", "n_samples", "n_observations",
+                    "n_datasets", "datasets", "best_pep", "max_positional_probability", "raas_median"]
+    saaps = []
+    for r in rows:
+        s = to_dict({c: r[c] for c in saap_columns})
+        s["positions"] = site_positions(r)
+        saaps.append(s)
+    return {**summary, "sequence": first["protein_sequence"], "species": species, "saaps": saaps}
+
+
+PROTEIN_SAMPLE_COLUMNS = [
+    ("variant", "Variant"), ("mtp_seq", "SAAP"), ("bp_seq", "Base peptide"), ("aa_sub", "AAS"),
+    ("dataset", "Dataset"), ("sample", "Sample ID"), ("tmt_set", "TMT Set"), ("acquisition_type", "Acquisition"),
+    ("group", "Group"), ("tissue", "Tissue"), ("species", "Species"), ("digest", "Digest"), ("raas", "RAAS"),
+    ("raas_method", "RAAS level"), ("saap_pep", "PEP"), ("positional_probability", "PosProb"),
+]
+
+
+def protein_sample_rows(accession: str) -> list[dict]:
+    """Every per-sample quantification of every SAAP on one protein."""
+    with closing(connect()) as db:
+        rows = db.execute(f"""
+            SELECT x.*, s.id AS saap_id, s.mtp_seq, s.bp_seq, s.sub_index, s.aa_sub, s.positions_all, s.position_in_protein
+            FROM sample x JOIN saap s ON s.id = x.saap_id
+            WHERE s.protein_accession = ?
+            ORDER BY {healthy_first('x')}, (s.position_in_protein IS NULL), s.position_in_protein, s.id,
+                     {tmt_order('x.tmt_set')}, x.sample""", [accession]).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        sites = site_positions(r)
+        i = d["sub_index"]
+        d["position"] = sites[0] if sites else None
+        d["variant"] = f"{d['bp_seq'][i]}{sites[0]}{d['mtp_seq'][i]}" if sites else None
+        for k in ("id", "positions_all", "position_in_protein"):
+            d.pop(k, None)
+        out.append(d)
+    return out
+
+
+@app.get("/api/proteins/{accession}/samples", summary="Every sample-level quantification of a protein's SAAPs")
+def protein_samples(accession: str):
+    return protein_sample_rows(accession)
+
+
+@app.get("/api/proteins/{accession}/samples.csv", summary="Sample-level quantification of a protein's SAAPs as CSV")
+def protein_samples_csv(accession: str):
+    return csv_response(PROTEIN_SAMPLE_COLUMNS, protein_sample_rows(accession), f"{accession}_samples.csv")
+
+
+@app.get("/api/proteins/{accession}/uniprot", summary="UniProt function, location and features for a protein")
+def protein_uniprot(accession: str):
+    """Downloaded from UniProt on first request, then served from backend/.cache."""
+    if not UNIPROT_ACCESSION.fullmatch(accession.split("-")[0]):
+        raise HTTPException(400, "Not a UniProt accession")
+    try:
+        return uniprot.entry(accession)
+    except uniprot.UniProtError as exc:
+        raise HTTPException(502, f"Could not reach UniProt: {exc}") from exc
+
+
 @app.get("/api/structure/{accession}", summary="AlphaFold model (PDB text) for a UniProt accession")
 def structure(accession: str):
     """Downloaded from the AlphaFold database on first request, then served from backend/.cache."""
@@ -296,12 +457,8 @@ def structure(accession: str):
     cached = STRUCTURE_CACHE / f"{accession}.pdb"
     if not cached.exists():
         try:
-            def fetch(url):
-                request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; SAAPedia)"})
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    return response.read()
-            prediction = json.loads(fetch(f"https://alphafold.ebi.ac.uk/api/prediction/{accession}"))[0]
-            pdb = fetch(prediction["pdbUrl"])
+            prediction = json.loads(fetch_url(f"https://alphafold.ebi.ac.uk/api/prediction/{accession}"))[0]
+            pdb = fetch_url(prediction["pdbUrl"])
         except urllib.error.HTTPError as exc:
             raise HTTPException(404 if exc.code == 404 else 502, "No AlphaFold model available") from exc
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as exc:

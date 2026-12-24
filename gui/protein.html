@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAAPedia Protein</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="site-header"></div>
+
+  <!-- One protein, chosen by ?acc= in the address. Filled in by js/protein.js -->
+  <main class="saap-page" id="protein-page">
+    <p class="muted">Loading…</p>
+  </main>
+
+  <div id="site-footer"></div>
+  <script src="js/layout.js"></script>
+  <script src="vendor/3Dmol-min.js"></script>
+  <script src="js/structure.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/protein.js"></script>
+</body>
+</html>

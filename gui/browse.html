@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SAAPedia Browse</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;700&family=DM+Mono&display=swap" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -69,30 +69,33 @@
   <dialog id="export-dialog" class="dialog">
     <form id="export-form" method="dialog">
       <h2 id="export-title">Export</h2>
+      <p class="muted small export-scope" id="export-scope"></p>
 
       <div class="dialog-field">
-        <span class="filter-label">Format</span>
+        <span class="filter-label">Format<span class="help" tabindex="0" aria-label="Help">?<span class="help-text"><p><b>FASTA:</b> SAAP sequences with UniProt-style headers.</p><p><b>CSV:</b> one row per SAAP with every column SAAPedia holds (sequences, gene and protein, position, sample and dataset counts, median RAAS, best PEP and PosProb, fragments, peptide context).</p><p><b>SAAP–BP pairs:</b> one row per SAAP with its base peptide, the swap (e.g. C&gt;S), its position(s) and peptide start in the protein, and the protein's gene, accession, description and length.</p></span></span></span>
         <div class="segmented">
           <label><input type="radio" name="format" value="fasta" checked><span>FASTA</span></label>
           <label><input type="radio" name="format" value="csv"><span>CSV</span></label>
           <label><input type="radio" name="format" value="pairs"><span>SAAP–BP pairs</span></label>
         </div>
+        <p class="format-note muted small" id="format-note"></p>
       </div>
 
       <div id="fasta-options">
         <div class="dialog-field">
-          <span class="filter-label">Entries</span>
+          <span class="filter-label">Entries<span class="help" tabindex="0" aria-label="Help">?<span class="help-text"><p><b>Substituted peptides:</b> one entry per SAAP, holding just the peptide sequence.</p><p><b>Full-length proteins:</b> one entry per SAAP holding its whole protein with the substitution applied, for searches with other proteases or semi-specific digestion. A repeated peptide gives one entry per candidate site.</p></span></span></span>
           <div class="segmented">
             <label><input type="radio" name="entry_mode" value="peptide" checked><span>Substituted peptides</span></label>
             <label><input type="radio" name="entry_mode" value="protein"><span>Full-length proteins</span></label>
           </div>
         </div>
 
-        <label class="check-option" id="base-peptides-option"><input type="checkbox" name="base_peptides">Include base peptides</label>
-        <label class="check-option"><input type="checkbox" name="decoys">Append reversed decoys (<code>rev_</code>)</label>
+        <label class="check-option" id="base-peptides-option"><input type="checkbox" name="base_peptides">Include base peptides<span class="help" tabindex="0" aria-label="Help">?<span class="help-text">Adds each SAAP's base peptide (the unsubstituted sequence) as its own entry, once per distinct base peptide.</span></span></label>
+        <label class="check-option"><input type="checkbox" name="decoys">Append reversed decoys (<code>rev_</code>)<span class="help" tabindex="0" aria-label="Help">?<span class="help-text">Adds a reversed copy of every entry, reference proteome included, with <code>rev_</code> before its header, for target-decoy FDR. Not needed if the search engine generates its own decoys.</span></span></label>
 
         <div class="dialog-field">
-          <span class="filter-label">Reference proteome (optional)</span>
+          <span class="filter-label">Reference proteome (optional)<span class="help" tabindex="0" aria-label="Help">?<span class="help-text">The SAAP entries are appended after the entries of the reference FASTA. Without a reference, the file contains only the SAAPs.</span></span></span>
+          <p class="muted small reference-note">If added, the SAAP entries are appended to the end of this FASTA.</p>
           <label class="file-drop" id="reference-drop">
             <input type="file" name="reference" accept=".fasta,.fa,.faa,.txt" hidden>
             <span id="reference-label"><strong>Drop a FASTA</strong> or click to browse</span>
@@ -100,11 +103,21 @@
         </div>
 
         <details class="dialog-field">
-          <summary>Header templates</summary>
+          <summary>Header templates<span class="help" tabindex="0" aria-label="Help">?<span class="help-text"><p>Headers follow the UniProt FASTA format, for example</p><p><code>&gt;sp|P68871-SAAP1|HBB_C94S Hemoglobin subunit beta C94S SAAP OS=Homo sapiens OX=9606 GN=HBB PE=1 SV=1</code></p><p>Accession: the protein's plus SAAP<i>n</i> (or BP<i>n</i>), unique within the file. Entry name: gene and variant. The templates can be edited. If a template cannot be filled in, the default is used.</p></span></span></summary>
           <textarea name="header_template" rows="3" spellcheck="false"></textarea>
           <textarea name="base_header_template" rows="3" spellcheck="false"></textarea>
-          <p class="muted small">Fields: {accession} {mid} {bid} {tok} {gene} {species} {taxid} {aa_sub}
-            {sub_compact} {position} {protein} {mtp_seq} {bp_seq} {ensembl_gene} {ensembl_transcript} {ensembl_protein}</p>
+          <dl class="template-fields small">
+            <div><dt>{accession}</dt><dd>UniProt accession</dd></div>
+            <div><dt>{mid} {bid}</dt><dd>SAAP<i>n</i>, BP<i>n</i></dd></div>
+            <div><dt>{gene}</dt><dd>gene symbol</dd></div>
+            <div><dt>{variant}</dt><dd>e.g. C94S</dd></div>
+            <div><dt>{aa_sub} {sub_compact}</dt><dd>C to S, C2S</dd></div>
+            <div><dt>{position}</dt><dd>site in the protein</dd></div>
+            <div><dt>{protein_description}</dt><dd>protein name</dd></div>
+            <div><dt>{species} {taxid}</dt><dd>OS and OX values</dd></div>
+            <div><dt>{mtp_seq} {bp_seq}</dt><dd>SAAP, base peptide</dd></div>
+            <div><dt>{tok}</dt><dd>datasets it was seen in</dd></div>
+          </dl>
         </details>
       </div>
 
