@@ -435,7 +435,7 @@ const SAMPLE_COLUMNS = [
   ["mtp_seq", "SAAP", (v, r) => `<a class="saap-link seq" href="saap.html?id=${r.saap_id}">${highlight(r.mtp_seq, r.sub_index, "sub-residue")}</a>`],
   ["aa_sub", "AAS"], ["dataset", "Dataset"], ["sample", "Sample ID"], ["tmt_set", "TMT Set"], ["acquisition_type", "Acquisition"],
   ["group", "Group"], ["tissue", "Tissue"], ["species", "Species"], ["digest", "Digest"],
-  ["raas", "RAAS", (v) => fixed(v, 2)], ["raas_method", "RAAS level"], ["saap_pep", "PEP", sci],
+  ["precursor_raas", "Precursor_RAAS", (v) => fixed(v, 2)], ["reporter_raas", "Reporter_RAAS", (v) => fixed(v, 2)], ["saap_pep", "PEP", sci],
   ["positional_probability", "PosProb", (v) => fixed(v, 2)],
 ];
 

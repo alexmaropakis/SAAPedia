@@ -31,7 +31,7 @@ STRUCTURE_CACHE = BACKEND / ".cache" / "alphafold"
 UNIPROT_ACCESSION = re.compile(r"[OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9]([A-Z][A-Z0-9]{2}[0-9]){1,2}")
 
 if not DB_PATH.exists():
-    raise RuntimeError(f"{DB_PATH} not found. Build it with: python3 scripts/build_database.py")
+    raise RuntimeError(f"{DB_PATH} not found. Build it with: python3 data-processing/build_database.py")
 
 BOOLEAN_COLUMNS = {"missed_cleavage", "aas_at_peptide_terminus"}
 BOOLEAN_FILTERS = {"missed_cleavage"}
@@ -181,7 +181,7 @@ def get_saap(saap_id: int):
 
 @app.get("/api/saaps/{saap_id}/samples.csv", summary="Per-sample quantification of one SAAP as CSV")
 def saap_samples_csv(saap_id: int):
-    columns = ["dataset", "sample", "tmt_set", "acquisition_type", "group", "tissue", "species", "digest", "raas", "raas_method",
+    columns = ["dataset", "sample", "tmt_set", "acquisition_type", "group", "tissue", "species", "digest", "precursor_raas", "reporter_raas",
                "saap_pep", "positional_probability"]
     with closing(connect()) as db:
         quoted = ", ".join(f'"{c}"' for c in columns)      # "group" is an SQL keyword
@@ -401,8 +401,8 @@ def get_protein(accession: str):
 PROTEIN_SAMPLE_COLUMNS = [
     ("variant", "Variant"), ("mtp_seq", "SAAP"), ("bp_seq", "Base peptide"), ("aa_sub", "AAS"),
     ("dataset", "Dataset"), ("sample", "Sample ID"), ("tmt_set", "TMT Set"), ("acquisition_type", "Acquisition"),
-    ("group", "Group"), ("tissue", "Tissue"), ("species", "Species"), ("digest", "Digest"), ("raas", "RAAS"),
-    ("raas_method", "RAAS level"), ("saap_pep", "PEP"), ("positional_probability", "PosProb"),
+    ("group", "Group"), ("tissue", "Tissue"), ("species", "Species"), ("digest", "Digest"),
+    ("precursor_raas", "Precursor_RAAS"), ("reporter_raas", "Reporter_RAAS"), ("saap_pep", "PEP"), ("positional_probability", "PosProb"),
 ]
 
 
