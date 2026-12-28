@@ -100,7 +100,7 @@ function samplesTab(s) {
       <a class="button small" href="${API}/saaps/${s.id}/samples.csv" download>Download CSV</a></div>
     <div class="table-wrap">${dataTable(s.samples, [
       ["dataset", "Dataset"], ["sample", "Sample ID"], ["tmt_set", "TMT Set"], ["acquisition_type", "Acquisition"], ["group", "Group"], ["tissue", "Tissue"],
-      ["species", "Species"], ["digest", "Digest"], ["raas", "RAAS", (v) => fixed(v, 2)], ["raas_method", "RAAS level"],
+      ["species", "Species"], ["digest", "Digest"], ["precursor_raas", "Precursor_RAAS", (v) => fixed(v, 2)], ["reporter_raas", "Reporter_RAAS", (v) => fixed(v, 2)],
       ["saap_pep", "PEP", sci], ["positional_probability", "PosProb", (v) => fixed(v, 2)],
     ], tableSort.samples)}</div>`;
 }

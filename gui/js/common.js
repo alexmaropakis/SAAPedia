@@ -51,19 +51,16 @@ const HELP = {
   pep: "<b>PEP:</b> posterior error probability of the peptide-spectrum match, i.e. the estimated probability that the identification is wrong.",
   posprob: "<b>PosProb:</b> positional (localization) probability, i.e. the estimated probability that the substitution is on this residue rather than another residue of the peptide.",
   fragments: "<b>Fragments:</b> number of fragment ions supporting the substituted site.",
-  raas: "<p><b>RAAS (ratio of amino acid substitution):</b> the log<sub>10</sub> ratio of the SAAP's abundance to its base peptide's abundance, quantified as in Tsour et al. 2026. 0 means equal amounts; −2 means the SAAP is 100 times less abundant than the base peptide.</p>" +
-        "<p>Both peptides are quantified from the same MS run. RAAS level says which signal the abundances come from.</p>",
-  raasLevel: "<p><b>RAAS level:</b> which signal the SAAP and base peptide abundances come from, following Tsour et al. 2026.</p>" +
-        "<p><b>Precursor:</b> MS1 precursor-ion intensity, summed over every precursor matched to the peptide in the run (all fractions and charge states). Used for label-free data, giving one value per run.</p>" +
-        "<p><b>Reporter:</b> TMT reporter-ion intensity, for multiplexed data. The peptide's precursor intensity in its TMT set is split among the samples in proportion to each sample's share of the reporter-ion signal, giving one SAAP and one base peptide abundance per sample.</p>",
-  raasMedian: "<b>Median RAAS:</b> the median of this SAAP's RAAS values across all its samples.",
+  precursorRaas: "<b>Precursor_RAAS:</b> log<sub>10</sub>(SAAP / base peptide abundance), quantified at the MS1 (precursor) level. For TMT data, one value per TMT set.",
+  reporterRaas: "<b>Reporter_RAAS:</b> log<sub>10</sub>(SAAP / base peptide abundance) per sample: the MS1 precursor intensity of its TMT set, distributed over the samples by their share of the TMT reporter-ion signal.",
+  raasMedian: "<b>Median RAAS:</b> the median of all of this SAAP's precursor-level and reporter-level RAAS values (Tsour et al. Supplementary Tables 3 and 4), each counted once.",
   region: "<b>Protein region:</b> the UniProt domains, regions, motifs and topology (e.g. transmembrane, cytoplasmic) that contain the substituted residue. " +
         "A SAAP whose base peptide occurs more than once in the protein is listed at each position.",
   nearby: "<b>Nearby sites:</b> UniProt functional sites (active, binding and other sites) and modified residues (PTMs, glycosylation, lipidation, cross-links, disulfide bonds) " +
         "within 5 residues of the substituted residue, with their distance along the sequence (+ toward the C-terminus). <i>At site</i> means the substituted residue itself.",
 };
 const COLUMN_HELP = { saap_pep: HELP.pep, positional_probability: HELP.posprob, n_evidence_fragments: HELP.fragments,
-  raas: HELP.raas, raas_method: HELP.raasLevel };
+  precursor_raas: HELP.precursorRaas, reporter_raas: HELP.reporterRaas };
 
 // One labelled value with an optional description
 function metric(label, value, description = "", tone = "", title = "") {
